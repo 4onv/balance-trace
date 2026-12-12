@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Balance Trace · Tank mass balance</title>
+<meta name="description" content="Check tank flow and inventory logs interval by interval. Find mass discrepancies that cancel across a batch, entirely offline.">
+<style>
+:root{--ink:#142d40;--light:#f2f5f7;--line:#d6e0e7;--muted:#536978;--blue:#195ab4;--orange:#b7481b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--light);color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header{width:min(1240px,94%);margin:auto}
+header,.row,.actions,.brand,.key{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{padding:20px 0;border-bottom:1px solid #c5d2db}
+.brand{font-size:24px;letter-spacing:-1px;font-weight:730}
+button,input,select,textarea{background:white;border-radius:6px;border:1px solid #b9c8d3;color:inherit;font:inherit;padding:9px 13px;max-width:100%}
+button,summary{cursor:pointer;font-size:14px;font-weight:620}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--ink);color:white;border-color:var(--ink)}
+.primary:hover{background:#21485e;color:white}
+:focus-visible{outline:3px solid #d38d18;outline-offset:2px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,3vw,36px);letter-spacing:-1.25px;line-height:1.2;margin:8px 0}
+h2{font-size:18px;letter-spacing:-.4px}
+small,.note,footer,details p{color:var(--muted);font-size:14px}
+#source{background:#e0e9f3;color:#224e7b;border-radius:4px;padding:4px 9px;font-size:13px;font-weight:650}
+.intro{padding:25px 0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,31%);background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+section,aside{padding:23px;min-width:0}
+aside{background:#142d40;color:white}
+aside .note{color:#c1d4e0}
+aside .row{gap:4px}
+aside button{padding:3px 10px;background:transparent;border-color:#627888;font-size:17px}
+aside button:hover{background:#35566d;color:white}
+dl{margin:10px 0 0}
+dt,dd{margin:0;overflow-wrap:anywhere}
+dl div{display:flex;gap:6px;justify-content:space-between;padding:6px 0}
+dl .total{margin-top:4px;border-top:1px solid #627888;font-size:19px;font-weight:660;padding-top:12px}
+#streams{font-size:13px;color:#c1d4e0;border-top:1px solid #496275;margin-top:12px;padding-top:8px}
+#streams div{padding:2px 0}
+.key{font-size:13px;gap:15px}
+.pos{color:var(--blue)}.neg{color:var(--orange)}
+.key span:before{content:"";display:inline-block;background:currentColor;width:10px;height:10px;margin-right:6px}
+#chart{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);height:242px;gap:3px;margin:18px 0 12px}
+.bar{padding:0;position:relative;border:1px solid transparent;border-radius:4px;font-weight:580;font-size:13px;background:linear-gradient(transparent 49.7%,#afc1d0 49.7%,#afc1d0 50.3%,transparent 50.3%)}
+.bar[aria-pressed=true]{background-color:#eaf1fa;border-color:#83a9d7}
+.bar i{position:absolute;left:22%;width:56%;background:currentColor}
+.bar b,.bar small{position:absolute;left:0;right:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;white-space:nowrap}
+.bar small{bottom:3px;font-weight:500}
+.bar:hover{border-color:var(--blue)}
+table{border-collapse:collapse;text-align:right;width:100%;font-size:14px;white-space:nowrap}
+th,td{padding:10px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);position:sticky;top:0;background:white}
+th:first-child,td:first-child{text-align:left}
+td button{border:0;background:transparent;color:var(--blue);padding:4px}
+tr.selected{background:#e9f2fc}
+.table{overflow:auto;max-height:385px;margin-top:14px}
+.ledger,details{margin-top:18px;background:white;border:1px solid var(--line);border-radius:9px}
+details{padding:16px 22px}
+details p{max-width:88ch;margin-top:9px}
+#limit{width:98px;padding:6px}
+label{font-weight:570;font-size:14px}
+#tError,#error{color:#a1391d;font-weight:550}
+#tError:not(:empty),#error:not(:empty){padding:8px}
+dialog{width:min(740px,96%);padding:24px;border:0;border-radius:10px;color:inherit}
+dialog::backdrop{background:#122e44ad}
+dialog p,dialog label,textarea{display:block;margin:13px 0}
+textarea{width:100%;font:14px/1.6 monospace;min-height:190px;resize:vertical;white-space:pre}
+#file,select{width:100%}
+footer{padding:22px 0}
+a{color:var(--blue)}
+@media(max-width:890px){.grid{grid-template-columns:minmax(0,1fr)}section,aside,dialog{padding:15px}}
+@media(max-width:560px){header,.actions{gap:7px}button{font-size:13px;padding:8px}#chart{height:200px;gap:1px}.bar b{font-size:10px}.intro{padding:18px 0}}
+@media print{@page{size:A4 landscape;margin:10mm}header,.intro{padding:8px 0}#chart{height:200px}section,aside{padding:14px}.grid{grid-template-columns:1.6fr 1fr}body{background:white;font-size:12px}.actions,.ledger,details,footer,#prev,#next,.pager{display:none}aside{background:white;color:var(--ink)}aside .note,#streams{color:var(--muted)}*{print-color-adjust:exact}}
+#save{font-size:14px;font-weight:620;padding:9px 11px;color:inherit;border:1px solid #b9c8d3;background:white;border-radius:6px;text-decoration:none}
+#save:hover{border-color:var(--blue);color:var(--blue)}
+#save[aria-disabled=true]{opacity:.45}
+@media(max-width:560px){#save{font-size:13px;padding:8px}}
+</style>
+<header>
+<div class="brand"><svg aria-hidden="true" width="42" height="37" viewBox="0 0 42 37"><path fill="#195ab4" d="M2 16V9H9V16ZM12 16V1H19V16Z"/><path stroke="#142d40" stroke-width="2" d="M0 18.5H42"/><path fill="#b7481b" d="M23 21V36H30V21ZM33 21V28H40V21Z"/></svg>Balance Trace</div>
+<div class="actions"><button id="print">Print selection</button><a id="save">Export CSV</a><button id="edit" class="primary">Import data</button></div>
+</header>
+<main>
+<div class="intro" aria-live="polite"><span id="source"></span><h1 id="headline"></h1><p id="summary"></p></div>
+<div class="grid"><section>
+<div class="row"><h2>Mass residual by interval (kg)</h2><div class="key"><span class="pos">Surplus</span><span class="neg">Deficit</span></div></div>
+<div id="chart" aria-label="Select an interval to inspect its balance"></div>
+<div class="row pager"><button id="back">Earlier</button><small id="window"></small><button id="forward">Later</button></div>
+<p class="note" id="scale"></p>
+</section>
+<aside aria-live="polite">
+<div class="row"><h2 id="which"></h2><div><button id="prev" aria-label="Previous interval">‹</button> <button id="next" aria-label="Next interval">›</button></div></div>
+<p id="span" class="note"></p>
+<dl id="detail"></dl>
+<p class="note" id="meaning"></p>
+<dl id="streams"></dl>
+</aside></div>
+<section class="ledger">
+<div class="row"><h2>Interval ledger</h2><div class="actions"><label>Flag above ± <input id="limit" value="3" inputmode="decimal"> kg</label><label><input type="checkbox" id="filter"> Flagged only</label><button id="worst">Largest error</button></div></div>
+<div id="tError" role="alert"></div>
+<div class="table"><table><thead><tr><th>Interval</th><th>Time (s)</th><th>In (kg)</th><th>Out (kg)</th><th>Δ stock (kg)</th><th>Residual (kg)</th><th>Running (kg)</th><th>Flag</th></tr></thead><tbody id="ledger"></tbody></table></div>
+</section>
+<details><summary>Calculation, file format and limits</summary>
+<p>Residual = mass in − mass out − change in tank inventory. Positive means more net inflow was recorded than the observed inventory gain. Negative means less. Neither sign identifies the cause. Check timing, missing streams and independent measurements.</p>
+<p>Input columns start with time_s, inventory_kg. Add 1–24 rate columns named in_feed, out_drain or similar. Rates are nonnegative kg/s. Use unquoted CSV or tab-separated values with decimal points, up to six decimals. Every row must be complete. Use independent measurements for a single boundary with no untracked mass sources.</p>
+<p>Endpoint readings assume linear rates between samples. For interval averages, each row gives rates since the previous timestamp. Enter zero rates in the initial row. A large gap can hide unmeasured events. This check does not calibrate meters, apply uncertainty models or reconcile the data.</p></details>
+<footer class="row"><span>Balance Trace 0.1.0 · Calculations stay in your browser</span><a href="https://github.com/4onv/balance-trace">Source and example</a></footer>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle">
+<div class="row"><h2 id="editorTitle">Load a tank log</h2><button id="cancel">Cancel</button></div>
+<p>Use seconds, inventory in kg and rates in kg/s. Include every stream crossing the tank boundary. Paste from a spreadsheet or open a CSV.</p>
+<input id="file" type="file" accept=".csv,.tsv,.txt" aria-label="Open CSV or TSV">
+<label>Measurements<textarea id="raw" spellcheck="false"></textarea></label>
+<label>Rate convention<select id="mode"><option value="linear">Instantaneous measurements at each timestamp</option><option value="average">Interval averages ending at each timestamp</option></select></label>
+<p class="note">For interval averages, the first row’s rates are ignored. The initial inventory is always used. Choose the tolerance in the ledger.</p>
+<p id="error" role="alert"></p>
+<div class="row"><button id="reset">Load synthetic demo</button><button id="apply" class="primary">Check balance</button></div>
+</dialog>
+<script type="text/plain" id="sample">time_s,inventory_kg,in_feed,in_rinse,out_product
+0,500,3,0.5,2.5
+60,560,3,0.5,2.5
+120,618,3,0.5,2.5
+180,680,3,0.5,2.5
+240,722,3,0.5,2.5
+300,782,3,0.5,2.5
+360,842,3,0.5,2.5
+420,920,3,0.5,2.5
+480,979,3,0.5,2.5
+540,1040,3,0.5,2.5
+600,1100,3,0.5,2.5</script>
+<script id="engine">
+'use strict';
+// Inputs are millionths. All masses below use 2 * scale², so averaging
+// endpoint rates and multiplying by elapsed time need no intermediate rounding.
+const S=1000000n, M=2n*S*S;
+const abs=x=>x<0n?-x:x;
+function decimal(text,where){
+  const parts=/^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(text);
+  if(!parts)throw Error(where+' needs a nonnegative decimal (up to 12 integer and 6 fractional digits).');
+  return BigInt(parts[1])*S+BigInt((parts[2]||'').padEnd(6,'0'));
+}
+function exact(mass){
+  const a=abs(mass)*5n;
+  const digits=a.toString().padStart(14,'0');
+  return (mass<0n?'-':'')+digits.slice(0,-13)+('.'+digits.slice(-13)).replace(/0+$/,'').replace(/\.$/,'');
+}
+const seconds=t=>exact(t*2n*S);
+function audit(text,mode,tolerance){
+  if(!['linear','average'].includes(mode))throw Error('Choose a sampling convention.');
+  const limit=decimal(tolerance,'Tolerance')*2n*S;
+  if(text.length>1000000)throw Error('Limit input to 1 million characters.');
+  const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+  if(lines.length<3||lines.length>5001)throw Error('Use a header and 2 to 5,000 time points. One point cannot establish a balance.');
+  const sep=lines[0].includes('\t')?'\t':',';
+  const split=line=>line.split(sep).map(v=>v.trim());
+  const [time,inventory,...names]=split(lines[0]);
+  if(time!=='time_s'||inventory!=='inventory_kg'||!names.length||names.length>24||
+      new Set(names).size!==names.length||names.some(n=>!/^(in|out)_[a-zA-Z0-9_]{1,40}$/.test(n)))
+    throw Error('Use time_s,inventory_kg followed by 1–24 unique in_name or out_name columns.');
+  const data=lines.slice(1).map((line,i)=>{
+    const fields=split(line), where='Row '+(i+2);
+    if(fields.length!==names.length+2)throw Error(where+' has the wrong number of columns.');
+    const [t,m,...rates]=fields;
+    return {t:decimal(t,where+' time'),mass:decimal(m,where+' inventory')*2n*S,
+      rates:rates.map((v,j)=>decimal(v,where+' '+names[j]))};
+  });
+  let net=0n,absolute=0n,flagged=0,largest=0n,activity=false;
+  const intervals=data.slice(1).map((end,i)=>{
+    const start=data[i],dt=end.t-start.t;
+    if(dt<=0n)throw Error('Row '+(i+3)+' time must increase strictly.');
+    let input=0n,output=0n;
+    const streams=names.map((name,j)=>{
+      const mass=dt*(end.rates[j]+(mode==='linear'?start.rates[j]:end.rates[j]));
+      if(name.startsWith('in_'))input+=mass;
+      else output+=mass;
+      return mass;
+    });
+    const delta=end.mass-start.mass;
+    const residual=input-output-delta;
+    const over=abs(residual)>limit;
+    if(over)flagged++;
+    if(input||output||delta)activity=true;
+    net+=residual;
+    absolute+=abs(residual);
+    if(abs(residual)>largest)largest=abs(residual);
+    return {start:start.t,end:end.t,dt,input,output,delta,streams,residual,over,net};
+  });
+  return {names,intervals,mode,limit,flagged,net,absolute,largest,activity,
+    offset:(absolute-abs(net))/2n};
+}
+function csv(report,source){
+  const header=['source','sampling','tolerance_kg','start_s','end_s',...report.names.map(n=>n+'_kg'),
+    'total_entering_kg','total_leaving_kg','inventory_change_kg','residual_kg','cumulative_kg','over_limit'];
+  return [header,...report.intervals.map(r=>[source,report.mode,exact(report.limit),seconds(r.start),
+    seconds(r.end),...r.streams.map(exact),exact(r.input),exact(r.output),exact(r.delta),exact(r.residual),
+    exact(r.net),Number(r.over)])].map(row=>row.join(',')).join('\r\n')+'\r\n';
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const sample=$('sample').textContent.trim();
+let report,raw,source,selected=0,perPage=10;
+const kg=n=>exact(n)+' kg';
+const signed=n=>(n>0n?'+':'')+exact(n);
+const color=n=>n>0n?'pos':n<0n?'neg':'';
+function pair(list,title,value,total=false){
+  const group=document.createElement('div');
+  const dt=document.createElement('dt'),dd=document.createElement('dd');
+  dt.textContent=title;dd.textContent=value;
+  if(total)group.className='total';
+  group.append(dt,dd);list.append(group);
+}
+function inspect(index){
+  selected=index;
+  const {intervals,names,largest}=report;
+  const r=intervals[index];
+  $('which').textContent='Interval '+(index+1);
+  $('span').textContent=seconds(r.start)+'–'+seconds(r.end)+' s · '+seconds(r.dt)+' s duration';
+  $('prev').disabled=index===0;
+  $('next').disabled=index===intervals.length-1;
+  $('detail').replaceChildren();
+  $('streams').replaceChildren();
+  pair($('detail'),'Mass in',kg(r.input));
+  pair($('detail'),'Mass out',kg(r.output));
+  pair($('detail'),'Inventory change',signed(r.delta)+' kg');
+  pair($('detail'),'Residual',signed(r.residual)+' kg',true);
+  $('meaning').textContent=(r.over?'Above tolerance. ':'Within tolerance. ')+
+    (r.residual>0n?'Net inflow exceeds stock change.':r.residual<0n?'Stock change exceeds net inflow.':'No measured discrepancy.');
+  names.forEach((name,i)=>pair($('streams'),name,kg(r.streams[i])));
+  document.querySelector('#ledger .selected')?.classList.remove('selected');
+  $('row'+index)?.classList.add('selected');
+  const start=Math.floor(index/perPage)*perPage,end=Math.min(intervals.length,start+perPage);
+  $('back').disabled=start===0;$('forward').disabled=end===intervals.length;
+  $('window').textContent='Intervals '+(start+1)+'–'+end+' of '+intervals.length;
+  $('scale').textContent='Equal spacing by interval. Largest magnitude: '+kg(largest)+'.';
+  const focused=$('chart').contains(document.activeElement);
+  $('chart').replaceChildren();
+  for(let i=start;i<end;i++){
+    const val=intervals[i].residual;
+    const height=largest?30*Number(abs(val))/Number(largest):0;
+    const button=document.createElement('button');
+    button.className='bar '+color(val);
+    button.setAttribute('aria-pressed',i===index);
+    button.title='Interval '+(i+1)+', '+signed(val)+' kg';
+    button.setAttribute('aria-label',button.title);
+    const bar=document.createElement('i'),num=document.createElement('b'),tick=document.createElement('small');
+    bar.style.height=height+'%';
+    bar.style[val<0n?'top':'bottom']='50%';
+    num.style[val<0n?'top':'bottom']=(50+height)+'%';
+    num.textContent=signed(val);tick.textContent=i+1;
+    button.append(bar,num,tick);
+    button.onclick=()=>inspect(i);
+    $('chart').append(button);
+    if(focused&&index===i)button.focus({preventScroll:true});
+  }
+}
+function ledger(){
+  const rows=document.createDocumentFragment();
+  report.intervals.forEach((r,i)=>{
+    if($('filter').checked&&!r.over)return;
+    const tr=document.createElement('tr');
+    tr.id='row'+i;
+    const button=document.createElement('button');
+    button.textContent='#'+(i+1);
+    button.onclick=()=>{inspect(i);$('which').scrollIntoView({block:'nearest'})};
+    tr.insertCell().append(button);
+    for(const field of [seconds(r.start)+'–'+seconds(r.end),exact(r.input),exact(r.output),
+      signed(r.delta),signed(r.residual),signed(r.net),r.over?'Review':'—'])tr.insertCell().textContent=field;
+    tr.cells[5].className=color(r.residual);
+    rows.append(tr);
+  });
+  $('ledger').replaceChildren(rows);
+  if(!$('ledger').rows.length){
+    const empty=$('ledger').insertRow().insertCell();
+    empty.colSpan=8;empty.textContent='No interval exceeds the current tolerance.';
+  }
+  inspect(selected);
+}
+function worst(){
+  return report.intervals.findIndex(r=>abs(r.residual)===report.largest);
+}
+function load(text,mode,reset=true){
+  const result=audit(text,mode,$('limit').value.trim());
+  raw=text;
+  report=result;
+  source=text.trim().replaceAll('\r','')===sample?'synthetic':'imported';
+  if(reset){selected=worst();$('filter').checked=false}
+  $('source').textContent=(source==='synthetic'?'Synthetic demo':'Imported data')+
+    ' · '+(mode==='linear'?'Linear rates':'Interval averages')+' · '+report.names.length+' streams';
+  $('headline').textContent=report.activity?
+    'Net residual '+signed(report.net)+' kg · '+report.flagged+' of '+report.intervals.length+' intervals flagged':
+    'No measured movement · Check the input';
+  $('summary').textContent='Absolute residuals total '+kg(report.absolute)+'. '+kg(report.offset)+
+    ' of surplus offsets the same amount of deficit. Interval tolerance ±'+kg(report.limit)+'.';
+  $('tError').textContent='';
+  const link=$('save');
+  if(link.href)URL.revokeObjectURL(link.href);
+  link.href=URL.createObjectURL(new Blob([csv(report,source)],{type:'text/csv'}));
+  link.download='balance-'+source+'.csv';
+  link.removeAttribute('aria-disabled');
+  $('print').disabled=false;
+  ledger();
+}
+$('limit').oninput=()=>{
+  try{load(raw,report.mode,false)}
+  catch(e){
+    $('tError').textContent=e.message+' Results still use ±'+kg(report.limit)+'.';
+    if($('save').href)URL.revokeObjectURL($('save').href);
+    $('save').removeAttribute('href');
+    $('save').setAttribute('aria-disabled','true');
+    $('print').disabled=true;
+  }
+};
+$('filter').onchange=ledger;
+$('worst').onclick=()=>{inspect(worst());$('which').scrollIntoView({block:'nearest'})};
+for(const [id,move] of [['prev',-1],['next',1],['back',-1],['forward',1]]){
+  $(id).onclick=()=>inspect(Math.max(0,Math.min(report.intervals.length-1,
+    selected+move*(['back','forward'].includes(id)?perPage:1))));
+}
+$('edit').onclick=()=>{
+  $('raw').value=raw;$('mode').value=report.mode;$('error').textContent='';
+  $('editor').showModal();
+};
+$('cancel').onclick=()=>$('editor').close();
+$('reset').onclick=()=>{$('raw').value=sample;$('mode').value='linear';$('error').textContent=''};
+$('file').onchange=async()=>{
+  const f=$('file').files[0];
+  if(!f)return;
+  $('apply').disabled=true;
+  try{
+    if(f.size>1000000)throw Error('Choose a file up to 1 MB.');
+    $('raw').value=await f.text();
+    $('error').textContent='';
+  }catch(e){$('error').textContent=e.message}
+  finally{$('file').value='';$('apply').disabled=false}
+};
+$('apply').onclick=()=>{
+  try{
+    load($('raw').value,$('mode').value);
+    $('editor').close();
+  }catch(e){$('error').textContent=e.message}
+};
+$('print').onclick=()=>window.print();
+function adapt(){perPage=innerWidth<580?5:10;if(report)inspect(selected)}
+window.addEventListener('resize',adapt);
+adapt();
+load(sample,'linear');
+</script>
+</html>
