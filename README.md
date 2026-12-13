@@ -16,7 +16,7 @@ Open `index.html` in a modern browser. It has no dependencies, uploads or analyt
 
 ## Check a tank or batch log
 
-Select **Import data**. Paste a spreadsheet range or open a UTF-8 CSV or TSV. Choose the rate convention deliberately. These synthetic readings illustrate the difference.
+Select **Import data**. Paste a spreadsheet range or open a UTF-8 CSV or TSV. Choose how the stream measurements were recorded. These synthetic readings illustrate the difference.
 
 ```csv
 time_s,inventory_kg,in_feed,out_drain
@@ -28,7 +28,15 @@ time_s,inventory_kg,in_feed,out_drain
 - **Instantaneous measurements** use the average of both endpoint rates times elapsed seconds. The two feed masses are 5 and 9 kg. Both intervals balance.
 - **Interval averages** use the rate on the ending row times elapsed seconds. The initial rate is ignored. The same numbers now imply 10 and 12 kg of feed and an 8 kg total surplus.
 
-Use a single synchronized time axis. The first two columns must be `time_s,inventory_kg`. Add 1–24 uniquely named flow columns prefixed with `in_` or `out_`, followed by up to 40 letters, digits or underscores. All flow values are nonnegative **kg/s**. Convert volumetric flow to mass flow independently. A zero must be explicit. One-sided fill or drain logs are supported.
+## Use cumulative mass meters
+
+Select **Import data → Synthetic meters → Check balance** to load [the example totalizer readings](synthetic-counters.csv). For your own file choose **Cumulative mass meters (kg)**. Each stream's first reading sets its baseline. In the first 15 seconds the feed meter advances by 15 kg, the rinse meter by 2 kg and the drain by 5 kg. Inventory rises by 12 kg, so this interval balances. The next two intervals have −5 and +5 kg residuals that cancel across the batch. The exported `counter` rows contain the interval masses in kg.
+
+A decreasing reading stops the calculation and identifies the row and meter. Check the source record. If a counter reset or rolled over, analyze the segments separately and leave the crossing interval unresolved. An undetected reset followed by sufficient flow can still produce a higher reading. The worksheet cannot infer that missing mass.
+
+## File format
+
+Use a single synchronized time axis. The first two columns must be `time_s,inventory_kg`. Add 1–24 uniquely named flow columns prefixed with `in_` or `out_`, followed by up to 40 letters, digits or underscores. Use nonnegative **kg/s** for either rate mode or nonnegative **kg** for cumulative meters. Do not mix conventions in one log. Convert volumetric flow to mass flow independently. A zero must be explicit. One-sided fill or drain logs are supported.
 
 Use plain decimals with up to 12 integer digits and 6 decimal places. Times must increase strictly. Include 2–5,000 data rows. File uploads are limited to 1 MB. Quoted fields, thousands separators, empty samples, negative rates and automatic unit inference are unsupported.
 

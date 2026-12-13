@@ -104,19 +104,19 @@ a{color:var(--blue)}
 </section>
 <details><summary>Calculation, file format and limits</summary>
 <p>Residual = mass in − mass out − change in tank inventory. Positive means more net inflow was recorded than the observed inventory gain. Negative means less. Neither sign identifies the cause. Check timing, missing streams and independent measurements.</p>
-<p>Input columns start with time_s, inventory_kg. Add 1–24 rate columns named in_feed, out_drain or similar. Rates are nonnegative kg/s. Use unquoted CSV or tab-separated values with decimal points, up to six decimals. Every row must be complete. Use independent measurements for a single boundary with no untracked mass sources.</p>
-<p>Endpoint readings assume linear rates between samples. For interval averages, each row gives rates since the previous timestamp. Enter zero rates in the initial row. A large gap can hide unmeasured events. This check does not calibrate meters, apply uncertainty models or reconcile the data.</p></details>
-<footer class="row"><span>Balance Trace 0.1.0 · Calculations stay in your browser</span><a href="https://github.com/4onv/balance-trace">Source and example</a></footer>
+<p>Input columns start with time_s, inventory_kg. Add 1–24 stream columns named in_feed, out_drain or similar. Use nonnegative rates in kg/s or cumulative mass readings in kg for all streams. Use unquoted CSV or tab-separated values with decimal points, up to six decimals. Every row must be complete. Use independent measurements for a single boundary with no untracked mass sources.</p>
+<p>Endpoint readings assume linear rates between samples. For interval averages, each row gives rates since the previous timestamp. For cumulative meters, subtract consecutive readings in kg. The first reading sets the baseline. Split the log at any reset or rollover, leaving the affected interval unresolved. A large gap can hide unmeasured events. This check does not calibrate meters, apply uncertainty models or reconcile the data.</p></details>
+<footer class="row"><span>Balance Trace 0.2.0 · Calculations stay in your browser</span><a href="https://github.com/4onv/balance-trace">Source and example</a></footer>
 </main>
 <dialog id="editor" aria-labelledby="editorTitle">
 <div class="row"><h2 id="editorTitle">Load a tank log</h2><button id="cancel">Cancel</button></div>
-<p>Use seconds, inventory in kg and rates in kg/s. Include every stream crossing the tank boundary. Paste from a spreadsheet or open a CSV.</p>
+<p>Use seconds, inventory in kg and either rates in kg/s or cumulative totals in kg. Include every stream crossing the tank boundary. Paste from a spreadsheet or open a CSV.</p>
 <input id="file" type="file" accept=".csv,.tsv,.txt" aria-label="Open CSV or TSV">
 <label>Measurements<textarea id="raw" spellcheck="false"></textarea></label>
-<label>Rate convention<select id="mode"><option value="linear">Instantaneous measurements at each timestamp</option><option value="average">Interval averages ending at each timestamp</option></select></label>
-<p class="note">For interval averages, the first row’s rates are ignored. The initial inventory is always used. Choose the tolerance in the ledger.</p>
+<label>Stream measurements<select id="mode"><option value="linear">Instantaneous measurements at each timestamp</option><option value="average">Interval averages ending at each timestamp</option><option value="counter">Cumulative mass meters (kg)</option></select></label>
+<p class="note">For interval averages, the first row’s rates are ignored. Cumulative meters may start above zero and must never decrease. Use one convention for every stream.</p>
 <p id="error" role="alert"></p>
-<div class="row"><button id="reset">Load synthetic demo</button><button id="apply" class="primary">Check balance</button></div>
+<div class="row"><button id="reset">Load synthetic demo</button><button id="meters">Synthetic meters</button><button id="apply" class="primary">Check balance</button></div>
 </dialog>
 <script type="text/plain" id="sample">time_s,inventory_kg,in_feed,in_rinse,out_product
 0,500,3,0.5,2.5
@@ -130,6 +130,11 @@ a{color:var(--blue)}
 480,979,3,0.5,2.5
 540,1040,3,0.5,2.5
 600,1100,3,0.5,2.5</script>
+<script type="text/plain" id="counterSample">time_s,inventory_kg,in_feed,in_rinse,out_drain
+0,100,1500,10,800
+15,112,1515,12,805
+75,110,1515,12,812
+87,107,1520,12,815</script>
 <script id="engine">
 'use strict';
 // Inputs are millionths. All masses below use 2 * scale², so averaging
@@ -148,7 +153,7 @@ function exact(mass){
 }
 const seconds=t=>exact(t*2n*S);
 function audit(text,mode,tolerance){
-  if(!['linear','average'].includes(mode))throw Error('Choose a sampling convention.');
+  if(!['linear','average','counter'].includes(mode))throw Error('Choose a sampling convention.');
   const limit=decimal(tolerance,'Tolerance')*2n*S;
   if(text.length>1000000)throw Error('Limit input to 1 million characters.');
   const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
@@ -162,9 +167,9 @@ function audit(text,mode,tolerance){
   const data=lines.slice(1).map((line,i)=>{
     const fields=split(line), where='Row '+(i+2);
     if(fields.length!==names.length+2)throw Error(where+' has the wrong number of columns.');
-    const [t,m,...rates]=fields;
+    const [t,m,...readings]=fields;
     return {t:decimal(t,where+' time'),mass:decimal(m,where+' inventory')*2n*S,
-      rates:rates.map((v,j)=>decimal(v,where+' '+names[j]))};
+      readings:readings.map((v,j)=>decimal(v,where+' '+names[j]))};
   });
   let net=0n,absolute=0n,flagged=0,largest=0n,activity=false;
   const intervals=data.slice(1).map((end,i)=>{
@@ -172,7 +177,13 @@ function audit(text,mode,tolerance){
     if(dt<=0n)throw Error('Row '+(i+3)+' time must increase strictly.');
     let input=0n,output=0n;
     const streams=names.map((name,j)=>{
-      const mass=dt*(end.rates[j]+(mode==='linear'?start.rates[j]:end.rates[j]));
+      const before=start.readings[j],after=end.readings[j];
+      if(mode==='counter' && after<before)
+        throw Error('Row '+(i+3)+', '+name+' decreased from '+exact(before*2n*S)+' to '+exact(after*2n*S)+' kg. Check the units or split the log at a reset or rollover.');
+      // Meter differences already measure mass. Scale them to the same
+      // 0.5 × 10⁻¹² kg units as the trapezoidal integral.
+      const mass=mode==='counter' ? (after-before)*2n*S :
+        dt*(after+(mode==='linear'?before:after));
       if(name.startsWith('in_'))input+=mass;
       else output+=mass;
       return mass;
@@ -200,7 +211,7 @@ function csv(report,source){
 </script>
 <script>
 const $=id=>document.getElementById(id);
-const sample=$('sample').textContent.trim();
+const sample=$('sample').textContent.trim(),counterSample=$('counterSample').textContent.trim();
 let report,raw,source,selected=0,perPage=10;
 const kg=n=>exact(n)+' kg';
 const signed=n=>(n>0n?'+':'')+exact(n);
@@ -285,10 +296,10 @@ function load(text,mode,reset=true){
   const result=audit(text,mode,$('limit').value.trim());
   raw=text;
   report=result;
-  source=text.trim().replaceAll('\r','')===sample?'synthetic':'imported';
+  source=[sample,counterSample].includes(text.trim().replaceAll('\r',''))?'synthetic':'imported';
   if(reset){selected=worst();$('filter').checked=false}
   $('source').textContent=(source==='synthetic'?'Synthetic demo':'Imported data')+
-    ' · '+(mode==='linear'?'Linear rates':'Interval averages')+' · '+report.names.length+' streams';
+    ' · '+({linear:'Linear rates',average:'Interval averages',counter:'Cumulative meters (kg)'})[mode]+' · '+report.names.length+' streams';
   $('headline').textContent=report.activity?
     'Net residual '+signed(report.net)+' kg · '+report.flagged+' of '+report.intervals.length+' intervals flagged':
     'No measured movement · Check the input';
@@ -325,6 +336,7 @@ $('edit').onclick=()=>{
 };
 $('cancel').onclick=()=>$('editor').close();
 $('reset').onclick=()=>{$('raw').value=sample;$('mode').value='linear';$('error').textContent=''};
+$('meters').onclick=()=>{$('raw').value=counterSample;$('mode').value='counter';$('error').textContent=''};
 $('file').onchange=async()=>{
   const f=$('file').files[0];
   if(!f)return;

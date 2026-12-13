@@ -63,3 +63,30 @@ test('export preserves signs, interval boundaries, convention, stream totals and
   assert.equal(lines[1],'imported,average,1,0,5,10,20,10,20,2,-12,-12,1');
   assert.equal(lines[0].split(',').length,lines[1].split(',').length);
 });
+
+test('synthetic counters subtract nonzero baselines across irregular intervals',()=>{
+  const meters=read('synthetic-counters.csv');
+  assert.equal(html.match(/id="counterSample">([\s\S]*?)<\/script>/)[1],meters);
+  const r=audit(meters,'counter','3');
+  assert.deepEqual(r.intervals.map(x=>x.streams.map(exact)),[['15','2','5'],['0','0','7'],['5','0','3']]);
+  assert.deepEqual(r.intervals.map(x=>exact(x.residual)),['0','-5','5']);
+  assert.equal(r.flagged,2);
+  assert.equal(r.net,0n);
+  assert.equal(exact(r.offset),'5');
+  assert.match(csv(r,'synthetic'),/synthetic,counter,3,15,75,0,0,7,0,7,-2,-5,-5,1/);
+});
+test('counter increments retain microkilograms and equal tolerance does not flag',()=>{
+  const r=log('0,10,999999999999.999998,1\n0.01,10,999999999999.999999,1','counter','0.000001');
+  assert.equal(exact(r.net),'0.000001');
+  assert.equal(r.flagged,0);
+  assert.throws(()=>log('1,10,1,2\n1,11,2,2','counter'),/increase/);
+});
+test('decreases identify the resetting meter and physical row',()=>{
+  assert.throws(()=>log('0,1,1,7\n1,1,2,8\n2,1,3,0','counter'),/Row 4, out_b decreased from 8 to 0 kg.*reset/);
+  assert.throws(()=>log('0,1,1.1,7\n1,1,1,7','counter'),/Row 3, in_a decreased from 1.1 to 1 kg/);
+  assert.doesNotThrow(()=>log('0,1,1.1,7\n1,1,1,7','linear'));
+});
+test('counter and rate measurements agree for constant flow',()=>{
+  const meters=log('0,10,505,9\n5,15,515,14\n12,22,529,21','counter');
+  assert.deepEqual(meters.intervals,log('0,10,2,1\n5,15,2,1\n12,22,2,1','linear').intervals);
+});
